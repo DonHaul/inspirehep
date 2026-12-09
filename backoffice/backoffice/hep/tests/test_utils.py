@@ -7,7 +7,6 @@ from django.contrib.auth import get_user_model
 from django.test import TransactionTestCase
 from rest_framework.exceptions import ValidationError
 from backoffice.hep.utils import (
-    resolve_workflow,
     complete_workflow,
     get_restored_hep_workflow_type,
     is_another_hep_submission_running,
@@ -16,7 +15,7 @@ from backoffice.hep.utils import (
 from backoffice.hep.constants import HepStatusChoices, HepResolutions, HepWorkflowType
 from backoffice.hep.models import HepDecision
 from backoffice.hep.api.serializers import HepDecisionSerializer
-from backoffice.common.utils import add_decision
+from backoffice.common.utils import add_decision, resolve_workflow
 
 User = get_user_model()
 HepWorkflow = apps.get_model(app_label="hep", model_name="HepWorkflow")
@@ -88,11 +87,25 @@ class TestUtils(TransactionTestCase):
             "action": HepResolutions.auto_reject,
             "value": "",
         }
-        workflow = resolve_workflow(self.workflow.id, decision_data, self.user)
+        workflow = resolve_workflow(
+            HepDecisionSerializer,
+            HepResolutions,
+            HepStatusChoices,
+            self.workflow.id,
+            self.user,
+            **decision_data,
+        )
         self.assertEqual(workflow.status, HepStatusChoices.RUNNING)
         self.assertEqual(workflow.decisions.first().action, HepResolutions.auto_reject)
 
-        resolve_workflow(self.workflow.id, decision_data, self.user)
+        resolve_workflow(
+            HepDecisionSerializer,
+            HepResolutions,
+            HepStatusChoices,
+            self.workflow.id,
+            self.user,
+            **decision_data,
+        )
         self.assertEqual(
             HepDecision.objects.filter(
                 workflow=self.workflow, action=HepResolutions.auto_reject

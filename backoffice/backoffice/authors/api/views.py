@@ -9,10 +9,7 @@ from drf_spectacular.utils import (
 )
 from rest_framework import status, viewsets
 from rest_framework.response import Response
-from backoffice.authors.utils import (
-    is_another_author_running,
-    resolve_workflow,
-)
+from backoffice.authors.utils import is_another_author_running
 from backoffice.authors.api.serializers import (
     AuthorDecisionSerializer,
     AuthorResolutionSerializer,
@@ -25,6 +22,7 @@ from backoffice.common.views import (
 )
 from backoffice.authors.constants import (
     ERROR_STATUSES,
+    AuthorResolutions,
     AuthorStatusChoices,
     AuthorWorkflowType,
 )
@@ -49,7 +47,6 @@ from backoffice.common.renderers import (
     BackofficeUIBrowsableRenderer,
     BackofficeUIRenderer,
 )
-from rest_framework.decorators import action
 
 
 logger = logging.getLogger(__name__)
@@ -181,9 +178,14 @@ class AuthorWorkflowViewSet(BaseWorkflowViewSet):
     queryset = AuthorWorkflow.objects.all()
     serializer_class = AuthorWorkflowSerializer
     resolution_serializer = AuthorResolutionSerializer
+    decision_serializer = AuthorDecisionSerializer
+    resolutions = AuthorResolutions
     schema_name = "authors"
     status_choices = AuthorStatusChoices
     error_statuses = ERROR_STATUSES
+
+    def get_resolution_decision(self, validated_data):
+        return validated_data["value"], None
 
     def retrieve(self, request, *args, **kwargs):
         instance = self.get_object()
@@ -243,19 +245,6 @@ class AuthorWorkflowViewSet(BaseWorkflowViewSet):
                 workflow.id,
             )
         return Response(serializer.data, status=status.HTTP_201_CREATED)
-
-    @action(detail=True, methods=["post"])
-    def resolve(self, request, pk=None):
-        serializer = self.resolution_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        try:
-            workflow = resolve_workflow(pk, serializer.validated_data, request.user)
-        except RequestException as e:
-            return handle_request_exception(
-                "Error clearing Airflow DAG",
-                e,
-            )
-        return Response(self.get_serializer(workflow).data)
 
 
 @extend_schema_view(

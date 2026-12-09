@@ -9,7 +9,6 @@ from django.shortcuts import get_object_or_404
 from backoffice.hep.tasks import batch_resolve_workflows
 from backoffice.hep.utils import (
     add_hep_decision_batch,
-    resolve_workflow,
     complete_workflow,
     get_restored_hep_workflow_type,
     is_another_hep_submission_running,
@@ -122,6 +121,8 @@ class HepWorkflowViewSet(BaseWorkflowViewSet):
     queryset = HepWorkflow.objects.all()
     serializer_class = HepWorkflowSerializer
     resolution_serializer = HepResolutionSerializer
+    decision_serializer = HepDecisionSerializer
+    resolutions = HepResolutions
     status_choices = HepStatusChoices
     error_statuses = ERROR_STATUSES
     schema_name = "hep"
@@ -182,20 +183,6 @@ class HepWorkflowViewSet(BaseWorkflowViewSet):
 
         transaction.on_commit(_initialize)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
-
-    @action(detail=True, methods=["post"])
-    def resolve(self, request, pk=None):
-        serializer = self.resolution_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        try:
-            workflow = resolve_workflow(pk, serializer.validated_data, request.user)
-        except RequestException as e:
-            return handle_request_exception(
-                "Error clearing Airflow DAG",
-                e,
-            )
-        workflow_serializer = self.serializer_class(workflow)
-        return Response(workflow_serializer.data)
 
     @action(
         detail=False,

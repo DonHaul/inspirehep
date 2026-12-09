@@ -17,6 +17,7 @@ from backoffice.common import airflow_utils
 from backoffice.common.utils import (
     handle_request_exception,
     render_validation_error_response,
+    resolve_workflow,
 )
 from backoffice.management.utils import get_opensearch_client
 from backoffice.utils.pagination import OSSearchResultsSetPagination
@@ -73,11 +74,22 @@ class BaseWorkflowViewSet(viewsets.ModelViewSet):
     Subclasses must set:
       • schema_name -> the name of the schema to validate against. Should match the
     schema name in the inspire_schemas package.
+      • status_choices, error_statuses
+      • resolution_serializer -> validates the ``resolve`` payload
+      • decision_serializer -> stores the decision taken on ``resolve``
+      • resolutions -> maps each decision action to the Airflow task to clear
     """
 
     schema_name = None
     status_choices = None
     error_statuses = None
+    resolution_serializer = None
+    decision_serializer = None
+    resolutions = None
+
+    def get_resolution_decision(self, validated_data):
+        """Return the ``(action, value)`` of a validated ``resolve`` payload."""
+        return validated_data["action"], validated_data.get("value")
 
     @extend_schema(exclude=True)
     def list(self, request, *args, **kwargs):
@@ -122,6 +134,28 @@ class BaseWorkflowViewSet(viewsets.ModelViewSet):
             {"message": "Record is valid."},
             status=status.HTTP_200_OK,
         )
+
+    @action(detail=True, methods=["post"])
+    def resolve(self, request, pk=None):
+        serializer = self.resolution_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        decision_action, value = self.get_resolution_decision(serializer.validated_data)
+        try:
+            workflow = resolve_workflow(
+                self.decision_serializer,
+                self.resolutions,
+                self.status_choices,
+                pk,
+                request.user,
+                decision_action,
+                value,
+            )
+        except RequestException as e:
+            return handle_request_exception(
+                "Error clearing Airflow DAG",
+                e,
+            )
+        return Response(self.get_serializer(workflow).data)
 
     @action(detail=True, methods=["post"])
     def restart(self, request, pk=None):

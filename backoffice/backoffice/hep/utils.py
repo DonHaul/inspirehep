@@ -8,13 +8,10 @@ import logging
 from backoffice.hep.models import HepWorkflow
 
 from backoffice.hep.constants import (
-    HepResolutions,
     HepStatusChoices,
     HepWorkflowType,
 )
-from backoffice.common.constants import WORKFLOW_DAGS
 from backoffice.common import airflow_utils
-from backoffice.common.utils import add_decision
 from inspire_utils.record import get_value
 
 from backoffice.management.utils import get_opensearch_client
@@ -56,33 +53,6 @@ def add_hep_decision_batch(workflow_id, user, action, value=None):
     serializer.is_valid(raise_exception=True)
     serializer.save()
     return serializer.data
-
-
-def resolve_workflow(id, data, user):
-    logger.info(
-        "Restarting HEP DAG Run %s after choice: %s",
-        id,
-        data["action"],
-    )
-
-    add_decision(
-        HepDecisionSerializer,
-        id,
-        user,
-        data["action"],
-        data.get("value"),
-    )
-    workflow = get_object_or_404(HepWorkflow, pk=id)
-    task_to_restart = HepResolutions[data["action"]].label
-    if task_to_restart:
-        _, status = airflow_utils.clear_airflow_dag_tasks(
-            WORKFLOW_DAGS[workflow.workflow_type],
-            id,
-            tasks=[task_to_restart],
-        )
-    workflow.status = HepStatusChoices.RUNNING
-    workflow.save()
-    return workflow
 
 
 def complete_workflow(id, data):

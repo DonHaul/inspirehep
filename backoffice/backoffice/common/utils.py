@@ -1,8 +1,13 @@
-from json import JSONDecodeError
-from django_opensearch_dsl.registries import registry
-from django.conf import settings
-from rest_framework.response import Response
 import logging
+from json import JSONDecodeError
+
+from django.conf import settings
+from django.shortcuts import get_object_or_404
+from django_opensearch_dsl.registries import registry
+from rest_framework.response import Response
+
+from backoffice.common import airflow_utils
+from backoffice.common.constants import WORKFLOW_DAGS
 
 
 logger = logging.getLogger(__name__)
@@ -91,6 +96,42 @@ def add_decision(decision_serializer_class, workflow_id, user, action, value=Non
     serializer.is_valid(raise_exception=True)
     serializer.save()
     return serializer.data
+
+
+def resolve_workflow(
+    decision_serializer_class,
+    resolutions,
+    status_choices,
+    workflow_id,
+    user,
+    action,
+    value=None,
+):
+    """Store the decision, clear its Airflow task and set the workflow running.
+
+    The workflow model is the one the decision's ``workflow`` field points to.
+    ``resolutions`` maps each action to the label of the task to clear.
+    """
+    logger.info(
+        "Restarting workflow DAG Run %s after choice: %s",
+        workflow_id,
+        action,
+    )
+    add_decision(decision_serializer_class, workflow_id, user, action, value)
+
+    workflow_model = decision_serializer_class.Meta.model.workflow.field.related_model
+    workflow = get_object_or_404(workflow_model, pk=workflow_id)
+    task_to_restart = resolutions[action].label
+    if task_to_restart:
+        airflow_utils.clear_airflow_dag_tasks(
+            WORKFLOW_DAGS[workflow.workflow_type],
+            workflow_id,
+            tasks=[task_to_restart],
+        )
+
+    workflow.status = status_choices.RUNNING
+    workflow.save()
+    return workflow
 
 
 def get_index_for_document(document_key):

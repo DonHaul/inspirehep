@@ -1,43 +1,12 @@
 from inspire_utils.record import get_values_for_schema
 import logging
 
-from django.shortcuts import get_object_or_404
 from backoffice.management.utils import get_opensearch_client
 from django.conf import settings
 
-from backoffice.authors.constants import AuthorResolutions, AuthorStatusChoices
-from backoffice.authors.api.serializers import AuthorDecisionSerializer
-from backoffice.authors.models import AuthorWorkflow
-from backoffice.common import airflow_utils
-from backoffice.common.constants import WORKFLOW_DAGS
-from backoffice.common.utils import add_decision
 
 opensearch_client = get_opensearch_client()
 logger = logging.getLogger(__name__)
-
-
-def resolve_workflow(workflow_id, data, user):
-    action = data["value"]
-    logger.info(
-        "Restarting workflow DAG Run %s after choice: %s",
-        workflow_id,
-        action,
-    )
-
-    add_decision(AuthorDecisionSerializer, workflow_id, user, action)
-    workflow = get_object_or_404(AuthorWorkflow, pk=workflow_id)
-    task_to_restart = AuthorResolutions[action].label
-
-    if task_to_restart:
-        airflow_utils.clear_airflow_dag_tasks(
-            WORKFLOW_DAGS[workflow.workflow_type],
-            workflow_id,
-            tasks=[task_to_restart],
-        )
-
-    workflow.status = AuthorStatusChoices.RUNNING
-    workflow.save()
-    return workflow
 
 
 def is_another_author_running(ids):
